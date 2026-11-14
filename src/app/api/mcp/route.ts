@@ -1,6 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { getApiAccess, isAuthorized } from "@/features/mcp/auth";
 import { TOOLS, callTool } from "@/features/mcp/tools";
 
 /**
@@ -25,19 +25,6 @@ interface RpcRequest {
   id?: string | number | null;
   method: string;
   params?: Record<string, unknown>;
-}
-
-function safeEqual(a: string, b: string) {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
-}
-
-function isAuthorized(request: NextRequest, secret: string) {
-  const header = request.headers.get("authorization");
-  const bearer = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  const provided = bearer ?? request.nextUrl.searchParams.get("key");
-  return provided !== null && safeEqual(provided, secret);
 }
 
 const reply = (id: RpcRequest["id"], result: unknown) => ({ jsonrpc: "2.0" as const, id: id ?? null, result });
@@ -76,14 +63,10 @@ async function handle(rpc: RpcRequest, userId: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.MCP_SECRET;
-  const userId = process.env.MCP_USER_ID;
-  if (!secret || secret.length < 24 || !userId) {
-    return new Response("MCP no configurado", { status: 503 });
-  }
-  if (!isAuthorized(request, secret)) {
-    return new Response("No autorizado", { status: 401 });
-  }
+  const access = getApiAccess();
+  if (!access) return new Response("MCP no configurado", { status: 503 });
+  if (!isAuthorized(request, access.secret)) return new Response("No autorizado", { status: 401 });
+  const { userId } = access;
 
   let body: unknown;
   try {

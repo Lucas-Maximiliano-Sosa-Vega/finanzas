@@ -117,6 +117,17 @@ No hay herramientas para borrar cuentas ni categorías: se archivan o se borran 
 
 Notas de seguridad: el endpoint usa la clave de servicio (salta RLS), por eso filtra siempre por `MCP_USER_ID` y está excluido de `proxy.ts`. Quien tenga la URL con la clave puede crear movimientos: no compartirla, y rotar `MCP_SECRET` si se filtra. Es para un único usuario.
 
+## Registrar compras automáticamente desde el SMS del banco
+
+`POST /api/sms` lee el SMS de "TRANS. APROBADA" del banco y crea el gasto solo (usa las mismas variables que el MCP: `MCP_SECRET`, `MCP_USER_ID`, `SUPABASE_SERVICE_ROLE_KEY`).
+
+- **Cuenta:** tarjeta de crédito; si el SMS dice "débito", la cuenta bancaria.
+- **Categoría:** la última usada con ese mismo comercio (aprende de tus correcciones); si es nuevo, por palabras clave (`src/features/sms/categorize.ts`); si no, "Ocio".
+- **Ignora** SMS rechazados o reversas, y evita duplicados si el atajo se dispara dos veces.
+- **Fecha:** hoy en la zona horaria de tus ajustes (ponla en `America/Asuncion`).
+
+**Atajo en iPhone:** app Atajos → Automatización → *Mensaje* (remitente del banco) → ejecutar inmediatamente → acción *Obtener contenido de URL*: URL `https://TU-APP.vercel.app/api/sms?key=MCP_SECRET`, método POST, cuerpo *Archivo* = *Mensaje* (el texto del SMS).
+
 ## Scripts
 
 `npm run dev` · `npm run build` · `npm run lint` · `npm run typecheck`
