@@ -1,3 +1,6 @@
+import { ChevronRightIcon } from "lucide-react";
+import Link from "next/link";
+
 import { Meter } from "@/components/meter";
 import { BUCKET_META, type BucketStatus } from "@/lib/finance/rule";
 import { formatCurrency, formatPercent } from "@/lib/format";
@@ -13,7 +16,11 @@ export function BucketCard({ status, currency }: { status: BucketStatus; currenc
   const percentUsed = Number.isFinite(usage) ? Math.round(usage * 100) : null;
 
   return (
-    <article className="flex flex-col gap-5 rounded-2xl border bg-card p-6">
+    <Link
+      href={`/bloque/${bucket}`}
+      aria-label={`Ver los gastos de ${meta.label}`}
+      className="group flex flex-col gap-5 rounded-2xl border bg-card p-6 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+    >
       <header className="space-y-1">
         <h3 className="flex items-center gap-2.5 text-lg font-semibold">
           <span className="size-3.5 shrink-0 rounded-full" style={{ backgroundColor: `var(--${bucket})` }} aria-hidden />
@@ -21,6 +28,7 @@ export function BucketCard({ status, currency }: { status: BucketStatus; currenc
           <span className="ml-auto rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium tabular-nums">
             {formatPercent(targetPct)}
           </span>
+          <ChevronRightIcon className="size-5 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
         </h3>
         <p className="text-sm text-muted-foreground">{meta.hint}</p>
       </header>
@@ -58,6 +66,6 @@ export function BucketCard({ status, currency }: { status: BucketStatus; currenc
               : `Te pasaste por ${formatCurrency(-remaining, currency)}`}
         </p>
       </div>
-    </article>
+    </Link>
   );
 }
