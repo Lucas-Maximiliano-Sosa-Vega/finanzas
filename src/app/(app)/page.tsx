@@ -51,7 +51,7 @@ export default async function DashboardPage() {
         {/* Izquierda: números y avisos (lo más importante, también primero en móvil). Derecha: calendario. */}
         <div className="grid items-start gap-4 xl:grid-cols-3">
           <div className="space-y-4 xl:col-span-2">
-            <SummaryTiles totals={data.totals} currency={currency} />
+            <SummaryTiles totals={data.totals} money={data.money} currency={currency} />
             <AlertsPanel buckets={data.buckets} alerts={data.alerts} currency={currency} />
           </div>
           <PaydayCountdown today={data.today} payday={data.payday} cycle={cycle} />
