@@ -128,6 +128,17 @@ Notas de seguridad: el endpoint usa la clave de servicio (salta RLS), por eso fi
 
 **Atajo en iPhone:** app Atajos → Automatización → *Mensaje* (remitente del banco) → ejecutar inmediatamente → acción *Obtener contenido de URL*: URL `https://TU-APP.vercel.app/api/sms?key=MCP_SECRET`, método POST, cuerpo *Archivo* = *Mensaje* (el texto del SMS).
 
+## Registrar pagos de Apple Pay (débito)
+
+`POST /api/wallet` carga el pago que hiciste con Apple Pay. Usa las mismas variables que el SMS (`MCP_SECRET`, `MCP_USER_ID`, `SUPABASE_SERVICE_ROLE_KEY`).
+
+- **Cuenta:** la bancaria (débito) por defecto; con `?cuenta=credito`, la tarjeta de crédito. Para el crédito conviene el SMS, así no se duplica.
+- **Cuerpo JSON:** `{"amount": "43000", "merchant": "JUAN VALDEZ"}` (también acepta `name`).
+- **Categoría y duplicados:** igual que `/api/sms`.
+
+**Atajo en iPhone:** Atajos → Automatización → *Transacción* → elegir la tarjeta de débito → *Ejecutar inmediatamente* → acción *Obtener contenido de URL*: URL `https://TU-APP.vercel.app/api/wallet?key=MCP_SECRET`, método POST, cuerpo JSON con `amount` = *Entrada del atajo › Amount* y `merchant` = *Entrada del atajo › Merchant*.
+
+
 ## Scripts
 
 `npm run dev` · `npm run build` · `npm run lint` · `npm run typecheck`

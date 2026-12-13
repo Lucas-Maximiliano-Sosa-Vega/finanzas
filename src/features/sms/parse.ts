@@ -24,7 +24,7 @@ export function parseAmount(raw: string): number | null {
   return Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null;
 }
 
-function titleCase(text: string) {
+export function titleCase(text: string) {
   return text
     .toLowerCase()
     .replace(/(^|[\s\-/&.'])(\p{L})/gu, (_m, sep: string, letter: string) => sep + letter.toUpperCase());
