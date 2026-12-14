@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { ACCOUNT_TYPE_VALUES } from "@/features/accounts/labels";
+import { libraryMuscle } from "@/features/training/library";
 import { todayIn } from "@/lib/finance/dates";
 import { getPayCycle } from "@/lib/finance/pay-cycle";
 import { BUCKETS, evaluateBucket, type CycleTotals, type RuleTargets } from "@/lib/finance/rule";
@@ -670,6 +671,271 @@ const allTools = [
       return error ? dbFail(error, "No se pudieron guardar los ajustes.") : ok({ ajustes: data });
     },
   }),
+  /* --- Súper app: hábitos, entrenamiento y nutrición ---------------------- */
+  tool({
+    name: "resumen_dia_salud",
+    description:
+      "Resumen de un día (por defecto hoy) de hábitos, nutrición y entrenamiento: progreso de cada hábito, " +
+      "calorías y macros frente a la meta, entrenamientos con sus series, ánimo/energía y peso corporal.",
+    schema: z.object({ fecha: isoDate.optional().describe("AAAA-MM-DD; por defecto hoy") }),
+    hints: { readOnlyHint: true },
+    async run({ fecha }, ctx) {
+      const profile = await getProfile(ctx);
+      if (!profile) return fail("No se encontró el perfil del usuario.");
+      const day = fecha ?? todayIn(profile.timezone);
+      const { db, userId } = ctx;
+
+      const [habits, logs, meals, goals, workouts, checkin, weight] = await Promise.all([
+        db.from("habits").select("id, name, emoji, unit, target, goal, days").eq("user_id", userId).eq("is_archived", false).order("position"),
+        db.from("habit_logs").select("habit_id, amount").eq("user_id", userId).eq("day", day),
+        db.from("meal_entries").select("meal, name, servings, kcal, protein, carbs, fat").eq("user_id", userId).eq("day", day),
+        db.from("nutrition_goals").select("kcal, protein_g, carbs_g, fat_g").eq("user_id", userId).maybeSingle(),
+        db.from("workouts").select("id, name, finished_at").eq("user_id", userId).eq("day", day),
+        db.from("daily_checkins").select("mood, energy").eq("user_id", userId).eq("day", day).maybeSingle(),
+        db.from("body_weights").select("day, weight").eq("user_id", userId).lte("day", day).order("day", { ascending: false }).limit(1),
+      ]);
+      if (habits.error) return dbFail(habits.error, "No se pudieron leer los hábitos (¿falta la migración?).");
+
+      const weekday = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+      const totals = new Map<string, number>();
+      for (const l of logs.data ?? []) totals.set(l.habit_id, (totals.get(l.habit_id) ?? 0) + Number(l.amount));
+
+      const sum = (k: "kcal" | "protein" | "carbs" | "fat") =>
+        round2((meals.data ?? []).reduce((s, m) => s + Number(m[k]) * Number(m.servings), 0));
+
+      const workoutIds = (workouts.data ?? []).map((w) => w.id);
+      const { data: sets } =
+        workoutIds.length > 0
+          ? await db.from("workout_sets").select("workout_id, exercise_id, weight, reps").eq("user_id", userId).in("workout_id", workoutIds)
+          : { data: [] as { workout_id: string; exercise_id: string; weight: number; reps: number }[] };
+      const exerciseIds = [...new Set((sets ?? []).map((s) => s.exercise_id))];
+      const { data: exercises } =
+        exerciseIds.length > 0 ? await db.from("exercises").select("id, name").in("id", exerciseIds) : { data: [] as { id: string; name: string }[] };
+      const exerciseName = new Map((exercises ?? []).map((e) => [e.id, e.name]));
+
+      return ok({
+        fecha: day,
+        habitos: (habits.data ?? [])
+          .filter((h) => h.days.includes(weekday))
+          .map((h) => {
+            const total = totals.get(h.id) ?? 0;
+            const target = Number(h.target);
+            return {
+              id: h.id,
+              habito: `${h.emoji} ${h.name}`,
+              total,
+              meta: target,
+              unidad: h.unit ?? "hecho",
+              tipo: h.goal === "at_most" ? "máximo" : "mínimo",
+              cumplido: h.goal === "at_most" ? total <= target : total >= target,
+            };
+          }),
+        nutricion: {
+          consumido: { kcal: sum("kcal"), proteina_g: sum("protein"), carbos_g: sum("carbs"), grasas_g: sum("fat") },
+          meta: goals.data ?? null,
+          comidas: (meals.data ?? []).map((m) => ({ momento: m.meal, nombre: m.name, porciones: Number(m.servings), kcal: round2(Number(m.kcal) * Number(m.servings)) })),
+        },
+        entrenamientos: (workouts.data ?? []).map((w) => ({
+          nombre: w.name,
+          terminado: w.finished_at !== null,
+          series: (sets ?? [])
+            .filter((s) => s.workout_id === w.id)
+            .map((s) => ({ ejercicio: exerciseName.get(s.exercise_id), peso_kg: Number(s.weight), reps: s.reps })),
+        })),
+        animo: checkin.data ?? null,
+        ultimo_peso: weight.data?.[0] ? { fecha: weight.data[0].day, kg: Number(weight.data[0].weight) } : null,
+      });
+    },
+  }),
+
+  tool({
+    name: "listar_habitos",
+    description: "Lista los hábitos activos (id, nombre, unidad, meta, botones rápidos, días 0=lun…6=dom) con el total de hoy.",
+    schema: noArgs,
+    hints: { readOnlyHint: true },
+    async run(_args, ctx) {
+      const profile = await getProfile(ctx);
+      const day = todayIn(profile?.timezone ?? "UTC");
+      const [habits, logs] = await Promise.all([
+        ctx.db.from("habits").select("id, name, emoji, unit, target, steps, goal, days").eq("user_id", ctx.userId).eq("is_archived", false).order("position"),
+        ctx.db.from("habit_logs").select("habit_id, amount").eq("user_id", ctx.userId).eq("day", day),
+      ]);
+      if (habits.error) return dbFail(habits.error, "No se pudieron leer los hábitos (¿falta la migración?).");
+      const totals = new Map<string, number>();
+      for (const l of logs.data ?? []) totals.set(l.habit_id, (totals.get(l.habit_id) ?? 0) + Number(l.amount));
+      return ok(
+        habits.data.map((h) => ({
+          id: h.id,
+          nombre: `${h.emoji} ${h.name}`,
+          unidad: h.unit ?? "marcar hecho",
+          meta: Number(h.target),
+          tipo: h.goal === "at_most" ? "no pasar de" : "llegar a",
+          botones: h.steps.map(Number),
+          dias: h.days,
+          hoy: totals.get(h.id) ?? 0,
+        })),
+      );
+    },
+  }),
+
+  tool({
+    name: "registrar_habito",
+    description:
+      "Registra avance de un hábito. Indica habit_id (de listar_habitos) o el nombre aproximado. " +
+      "modo 'sumar' (por defecto) agrega la cantidad; 'fijar' reemplaza el total del día. " +
+      "Para hábitos de marcar hecho no hace falta cantidad. Ej.: agua 500 (ml), leer 10 (páginas).",
+    schema: z.object({
+      habit_id: uuid.optional(),
+      nombre: z.string().trim().min(1).max(60).optional().describe("Nombre o parte del nombre del hábito"),
+      cantidad: z.number().min(0).max(100_000_000).optional(),
+      modo: z.enum(["sumar", "fijar"]).optional(),
+      fecha: isoDate.optional(),
+    }),
+    hints: {},
+    async run({ habit_id, nombre, cantidad, modo = "sumar", fecha }, ctx) {
+      if (!habit_id && !nombre) return fail("Indica habit_id o nombre.");
+      const profile = await getProfile(ctx);
+      const day = fecha ?? todayIn(profile?.timezone ?? "UTC");
+
+      let query = ctx.db.from("habits").select("id, name, emoji, unit, target, steps").eq("user_id", ctx.userId).eq("is_archived", false);
+      query = habit_id ? query.eq("id", habit_id) : query.ilike("name", `%${nombre!.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+      const { data: found, error } = await query.limit(5);
+      if (error) return dbFail(error, "No se pudieron leer los hábitos.");
+      if (found.length === 0) return fail("No encontré ese hábito. Usa listar_habitos para ver los nombres.");
+      if (found.length > 1) return fail(`Hay varios que coinciden: ${found.map((h) => h.name).join(", ")}. Sé más específico o usa habit_id.`);
+      const habit = found[0]!;
+
+      const amount = cantidad ?? (habit.unit === null ? 1 : Number(habit.steps[0] ?? 1));
+      if (modo === "fijar") {
+        await ctx.db.from("habit_logs").delete().eq("user_id", ctx.userId).eq("habit_id", habit.id).eq("day", day);
+      }
+      if (amount > 0) {
+        const { error: insertError } = await ctx.db.from("habit_logs").insert({ user_id: ctx.userId, habit_id: habit.id, day, amount });
+        if (insertError) return dbFail(insertError, "No se pudo registrar.");
+      }
+      const { data: logs } = await ctx.db.from("habit_logs").select("amount").eq("user_id", ctx.userId).eq("habit_id", habit.id).eq("day", day);
+      const total = (logs ?? []).reduce((s, l) => s + Number(l.amount), 0);
+      return ok({ habito: `${habit.emoji} ${habit.name}`, fecha: day, total_del_dia: total, meta: Number(habit.target), unidad: habit.unit ?? "hecho" });
+    },
+  }),
+
+  tool({
+    name: "registrar_comida",
+    description:
+      "Registra un alimento o comida. Los valores (kcal, proteína, carbos, grasas) son POR PORCIÓN; porciones multiplica. " +
+      "Si el usuario no da macros, estímalos con valores típicos y díselo. momento: desayuno, almuerzo, merienda, cena o snack.",
+    schema: z.object({
+      nombre: z.string().trim().min(1).max(80),
+      momento: z.enum(["desayuno", "almuerzo", "merienda", "cena", "snack"]),
+      kcal: z.number().min(0).max(9999),
+      proteina: z.number().min(0).max(9999).optional(),
+      carbos: z.number().min(0).max(9999).optional(),
+      grasas: z.number().min(0).max(9999).optional(),
+      porciones: z.number().positive().max(50).optional(),
+      porcion: z.string().trim().max(40).optional().describe("Ej.: '100 g', '1 plato'"),
+      fecha: isoDate.optional(),
+    }),
+    hints: {},
+    async run(args, ctx) {
+      const profile = await getProfile(ctx);
+      const day = args.fecha ?? todayIn(profile?.timezone ?? "UTC");
+      const { data, error } = await ctx.db
+        .from("meal_entries")
+        .insert({
+          user_id: ctx.userId,
+          day,
+          meal: args.momento,
+          name: args.nombre,
+          serving: args.porcion ?? null,
+          servings: args.porciones ?? 1,
+          kcal: args.kcal,
+          protein: args.proteina ?? 0,
+          carbs: args.carbos ?? 0,
+          fat: args.grasas ?? 0,
+        })
+        .select("id, day, meal, name, servings, kcal")
+        .single();
+      if (error) return dbFail(error, "No se pudo registrar la comida (¿falta la migración?).");
+
+      const { data: dayMeals } = await ctx.db.from("meal_entries").select("kcal, servings").eq("user_id", ctx.userId).eq("day", day);
+      const { data: goals } = await ctx.db.from("nutrition_goals").select("kcal").eq("user_id", ctx.userId).maybeSingle();
+      const total = round2((dayMeals ?? []).reduce((s, m) => s + Number(m.kcal) * Number(m.servings), 0));
+      return ok({ creado: data, kcal_del_dia: total, meta_kcal: goals?.kcal ?? null });
+    },
+  }),
+
+  tool({
+    name: "registrar_peso_corporal",
+    description: "Guarda el peso corporal (kg) de un día (por defecto hoy). Si ya había uno ese día, lo reemplaza.",
+    schema: z.object({ kg: z.number().min(20).max(400), fecha: isoDate.optional() }),
+    hints: { idempotentHint: true },
+    async run({ kg, fecha }, ctx) {
+      const profile = await getProfile(ctx);
+      const day = fecha ?? todayIn(profile?.timezone ?? "UTC");
+      const { error } = await ctx.db.from("body_weights").upsert({ user_id: ctx.userId, day, weight: round2(kg) }, { onConflict: "user_id,day" });
+      return error ? dbFail(error, "No se pudo guardar el peso.") : ok({ fecha: day, kg: round2(kg) });
+    },
+  }),
+
+  tool({
+    name: "registrar_series",
+    description:
+      "Registra series de un ejercicio de gimnasio (peso en kg y repeticiones). Usa el entrenamiento de ese día si existe; " +
+      "si no, crea uno ('Entreno libre'). Si el ejercicio no existe lo crea. Para peso corporal usa peso 0.",
+    schema: z.object({
+      ejercicio: z.string().trim().min(1).max(80),
+      series: z.array(z.object({ peso: z.number().min(0).max(999), reps: z.number().int().min(1).max(999) })).min(1).max(20),
+      fecha: isoDate.optional(),
+    }),
+    hints: {},
+    async run({ ejercicio, series, fecha }, ctx) {
+      const { db, userId } = ctx;
+      const profile = await getProfile(ctx);
+      const day = fecha ?? todayIn(profile?.timezone ?? "UTC");
+
+      const escaped = ejercicio.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const { data: matches, error } = await db.from("exercises").select("id, name").eq("user_id", userId).ilike("name", `%${escaped}%`).limit(5);
+      if (error) return dbFail(error, "No se pudieron leer los ejercicios (¿falta la migración?).");
+      let exercise = matches.find((e) => e.name.toLowerCase() === ejercicio.toLowerCase()) ?? (matches.length === 1 ? matches[0] : undefined);
+      if (!exercise && matches.length > 1) {
+        return fail(`Coinciden varios ejercicios: ${matches.map((e) => e.name).join(", ")}. Indica el nombre exacto.`);
+      }
+      if (!exercise) {
+        const { data: created, error: createError } = await db
+          .from("exercises")
+          .insert({ user_id: userId, name: ejercicio, muscle: libraryMuscle(ejercicio) })
+          .select("id, name")
+          .single();
+        if (createError) return dbFail(createError, "No se pudo crear el ejercicio.");
+        exercise = created;
+      }
+
+      const { data: existing } = await db
+        .from("workouts")
+        .select("id, name")
+        .eq("user_id", userId)
+        .eq("day", day)
+        .order("started_at", { ascending: false })
+        .limit(1);
+      let workout = existing?.[0];
+      if (!workout) {
+        const { data: created, error: workoutError } = await db
+          .from("workouts")
+          .insert({ user_id: userId, day, name: "Entreno libre" })
+          .select("id, name")
+          .single();
+        if (workoutError) return dbFail(workoutError, "No se pudo crear el entrenamiento.");
+        workout = created;
+      }
+
+      const { error: setsError } = await db.from("workout_sets").insert(
+        series.map((s) => ({ user_id: userId, workout_id: workout.id, exercise_id: exercise.id, weight: round2(s.peso), reps: s.reps })),
+      );
+      if (setsError) return dbFail(setsError, "No se pudieron guardar las series.");
+      return ok({ fecha: day, entrenamiento: workout.name, ejercicio: exercise.name, series_guardadas: series.length });
+    },
+  }),
+
 ];
 
 /* -------------------------------------------------------------------------- */

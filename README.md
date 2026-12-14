@@ -73,7 +73,23 @@ src/
 | `/cuentas` | **Transferir** entre cuentas (no cuenta como gasto/ingreso), y efectivo, banco, tarjetas…: saldo actual, archivar, eliminar. Las tarjetas de crédito pueden tener un límite y muestran lo disponible (requiere `supabase/migrations/20260927000000_credit_limit.sql`) |
 | `/ajustes` | Moneda, zona horaria, porcentajes de la regla y umbral de alerta |
 
-El botón **+ Movimiento** de la cabecera está disponible en todas las páginas.
+El botón **+ Movimiento** de la cabecera está disponible en las páginas de Finanzas.
+
+### Súper app: hábitos, entrenamiento y nutrición
+
+Requiere aplicar `supabase/migrations/20261214000000_habits_training_nutrition.sql` (Supabase → SQL Editor). En el celular, la barra inferior cambia entre **Finanzas · Hábitos · Entreno · Nutrición**. Todo está pensado para usarse con botones, sin escribir.
+
+| Ruta | Qué hace |
+|---|---|
+| `/habitos` | Hábitos del día por momento (mañana/tarde/noche): botones rápidos (+250 ml, +10 páginas…), deshacer, marcar hecho, valor exacto, notas de un toque, "saltar día" (no rompe la racha), rachas 🔥, ánimo y energía del día. 18 plantillas listas. Metas de "llegar a" o "no pasar de" |
+| `/habitos/[id]` | Racha actual y mejor, % de cumplimiento, calendario de 16 semanas, barras de 30 días y notas |
+| `/entrenamiento` | Rutina de hoy según el día, entrenos de la semana, rutinas (plantillas Push/Pull/Legs, Torso/Pierna, Full body), peso corporal, récords e historial |
+| `/entrenamiento/sesion/[id]` | Registro en el gimnasio: peso y repeticiones con − / +, lo que hiciste la última vez, temporizador de descanso, aviso de récord, volumen y duración |
+| `/entrenamiento/rutina/[id]` | Días, color, ejercicios (biblioteca de 66 o propios) con series y repeticiones objetivo, ordenar |
+| `/entrenamiento/ejercicio/[id]` | Progreso del ejercicio: peso máximo, 1RM estimado y todas las sesiones |
+| `/nutricion` | Calorías y macros frente a la meta, comidas del día, alimentos frecuentes con un toque, biblioteca (incluye comidas típicas de Paraguay), carga rápida, "como ayer", agua (desde Hábitos) y calculadora de metas |
+
+**Varias personas:** el login tiene "Crear cuenta". Cada usuario ve solo sus datos (RLS en todas las tablas). Si no quieres registros nuevos, desactívalos en Supabase → Authentication → Sign In / Providers → *Allow new users to sign up*.
 
 ## Instalarla como app (PWA)
 
@@ -104,6 +120,10 @@ No incluye service worker: no hay modo offline ni notificaciones push. Si más a
 | `guardar_categoria` | Crear/editar categorías y subcategorías |
 | `guardar_presupuesto`, `eliminar_presupuesto` | Presupuestos globales o por categoría, recurrentes o del ciclo |
 | `actualizar_ajustes` | Moneda, zona horaria, día de cobro, reparto 50/30/20 y umbral de alerta |
+| `resumen_dia_salud` | Hábitos, calorías y macros, entrenos, ánimo y peso de un día |
+| `listar_habitos`, `registrar_habito` | Ver hábitos y sumar o fijar su avance ("tomé 500 ml") |
+| `registrar_comida` | Agregar una comida con kcal y macros por porción |
+| `registrar_series`, `registrar_peso_corporal` | Series de gimnasio (peso × reps) y peso corporal |
 
 No hay herramientas para borrar cuentas ni categorías: se archivan o se borran desde la app.
 

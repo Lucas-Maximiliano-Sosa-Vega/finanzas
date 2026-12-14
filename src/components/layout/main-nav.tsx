@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 
+import { isLifePath } from "./sections";
+
 const LINKS = [
   { href: "/", label: "Resumen" },
   { href: "/movimientos", label: "Movimientos" },
@@ -17,6 +19,7 @@ const LINKS = [
 /** Navegación horizontal del estilo "Clásico". */
 export function MainNav({ className }: { className?: string }) {
   const pathname = usePathname();
+  if (isLifePath(pathname)) return null;
 
   return (
     <nav aria-label="Principal" className={cn("flex items-center gap-1 overflow-x-auto", className)}>
@@ -37,5 +40,16 @@ export function MainNav({ className }: { className?: string }) {
         );
       })}
     </nav>
+  );
+}
+
+/** Fila de navegación de Finanzas bajo la cabecera (móvil y tablet). */
+export function MobileFinanceNav() {
+  const pathname = usePathname();
+  if (isLifePath(pathname)) return null;
+  return (
+    <div className="border-t px-2 py-1.5 xl:hidden">
+      <MainNav className="mx-auto max-w-6xl" />
+    </div>
   );
 }

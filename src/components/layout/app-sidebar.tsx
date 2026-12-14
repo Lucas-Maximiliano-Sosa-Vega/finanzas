@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  AppleIcon,
   ArrowLeftRightIcon,
+  DumbbellIcon,
+  ListChecksIcon,
   DownloadIcon,
   FileJsonIcon,
   FileSpreadsheetIcon,
@@ -46,6 +49,12 @@ const MAIN = [
   { href: "/presupuestos", label: "Presupuestos", icon: TargetIcon },
 ] as const;
 
+const LIFE = [
+  { href: "/habitos", label: "Hábitos", icon: ListChecksIcon },
+  { href: "/entrenamiento", label: "Entrenamiento", icon: DumbbellIcon },
+  { href: "/nutricion", label: "Nutrición", icon: AppleIcon },
+] as const;
+
 const CONFIG = [
   { href: "/categorias", label: "Categorías", icon: TagsIcon },
   { href: "/cuentas", label: "Cuentas", icon: WalletIcon },
@@ -70,6 +79,7 @@ export function AppSidebar({ quickAdd, uiStyle }: { quickAdd: React.ReactNode; u
 
       <SidebarContent className="px-2">
         <NavGroup label="Mi dinero" items={MAIN} />
+        <NavGroup label="Mi día" items={LIFE} />
         <NavGroup label="Configuración" items={CONFIG} />
       </SidebarContent>
 

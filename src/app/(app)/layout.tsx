@@ -6,6 +6,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { ClassicHeader } from "@/components/layout/classic-header";
 import { MobileMenuButton } from "@/components/layout/mobile-menu-button";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
+import { BottomNav, FinanceOnly } from "@/components/layout/sections";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { QuickAdd, QuickAddFallback } from "@/features/transactions/components/quick-add";
 import { getUiStyle } from "@/lib/ui-style.server";
@@ -25,7 +26,8 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <div className="flex min-h-svh flex-col">
         <PullToRefresh />
         <ClassicHeader quickAdd={quickAdd(true)} uiStyle={uiStyle} />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:py-12">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-28 sm:px-6 md:pt-8 md:pb-12 lg:py-12">{children}</main>
+        <BottomNav />
       </div>
     );
   }
@@ -45,9 +47,10 @@ export default async function AppLayout({ children }: Readonly<{ children: React
           <Link href="/" className="text-base font-semibold">
             Finanzas
           </Link>
-          {quickAdd(true)}
+          <FinanceOnly>{quickAdd(true)}</FinanceOnly>
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-8 lg:py-12">{children}</main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-28 sm:px-8 md:pt-8 md:pb-12 lg:py-12">{children}</main>
+        <BottomNav />
       </SidebarInset>
     </SidebarProvider>
   );

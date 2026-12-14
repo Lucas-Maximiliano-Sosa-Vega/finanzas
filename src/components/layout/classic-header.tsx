@@ -8,7 +8,8 @@ import { signOut } from "@/features/auth/actions";
 import { ExportMenu } from "@/features/export/export-menu";
 import type { UiStyle } from "@/lib/ui-style";
 
-import { MainNav } from "./main-nav";
+import { MainNav, MobileFinanceNav } from "./main-nav";
+import { FinanceOnly, SectionTabs } from "./sections";
 
 /** Cabecera del estilo "Clásico": marca, navegación horizontal y acciones compactas. */
 export function ClassicHeader({ quickAdd, uiStyle }: { quickAdd: React.ReactNode; uiStyle: UiStyle }) {
@@ -20,11 +21,12 @@ export function ClassicHeader({ quickAdd, uiStyle }: { quickAdd: React.ReactNode
             <span className="size-2 rounded-full bg-foreground" aria-hidden />
             Finanzas
           </Link>
-          <MainNav className="hidden lg:flex" />
+          <SectionTabs className="hidden md:flex" />
+          <MainNav className="hidden xl:flex" />
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {quickAdd}
+          <FinanceOnly>{quickAdd}</FinanceOnly>
           <ExportMenu />
           <AppearanceMenu
             uiStyle={uiStyle}
@@ -46,10 +48,8 @@ export function ClassicHeader({ quickAdd, uiStyle }: { quickAdd: React.ReactNode
           </form>
         </div>
       </div>
-      {/* Móvil y tablet: navegación desplazable bajo la cabecera */}
-      <div className="border-t px-2 py-1.5 lg:hidden">
-        <MainNav className="mx-auto max-w-6xl" />
-      </div>
+      {/* Móvil y tablet: navegación de Finanzas bajo la cabecera */}
+      <MobileFinanceNav />
     </header>
   );
 }
