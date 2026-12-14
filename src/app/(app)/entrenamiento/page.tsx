@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { BodyWeightCard } from "@/features/training/components/body-weight-card";
+import { Consistency } from "@/features/training/components/consistency";
 import { NewRoutineSheet } from "@/features/training/components/new-routine-sheet";
 import { StartWorkoutButton } from "@/features/training/components/start-workout";
 import { muscleEmoji } from "@/features/training/library";
@@ -105,6 +106,8 @@ export default async function TrainingPage() {
           })}
         </div>
       </section>
+
+      <Consistency today={data.today} heat={data.heat} streak={data.streak} weekMuscles={data.weekMuscles} />
 
       {/* Rutinas */}
       <section className="space-y-3">

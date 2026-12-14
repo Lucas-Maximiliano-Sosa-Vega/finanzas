@@ -4,7 +4,7 @@ import { cache } from "react";
 
 import { getProfile } from "@/features/settings/queries";
 import { requireUser } from "@/lib/auth";
-import { addDays, todayIn, weekdayMondayFirst, type ISODate } from "@/lib/finance/dates";
+import { addDays, diffInDays, todayIn, weekdayMondayFirst, type ISODate } from "@/lib/finance/dates";
 import { fetchAll } from "@/lib/life/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 
@@ -39,6 +39,7 @@ export interface WorkoutSet {
   exercise_id: string;
   weight: number;
   reps: number;
+  is_warmup: boolean;
   created_at: string;
 }
 
@@ -106,7 +107,7 @@ export async function getTrainingOverview() {
   ]);
   if (workouts.error) throw new Error(workouts.error.message);
 
-  const sets = await fetchAll<Omit<WorkoutSet, "id" | "created_at">>((from, to) =>
+  const sets = await fetchAll<Omit<WorkoutSet, "id" | "created_at" | "is_warmup">>((from, to) =>
     supabase
       .from("workout_sets")
       .select("workout_id, exercise_id, weight, reps")
@@ -148,6 +149,25 @@ export async function getTrainingOverview() {
   const weekStart = addDays(day, -weekdayMondayFirst(day));
   const thisWeek = summaries.filter((w) => w.day >= weekStart && w.sets > 0);
 
+  // Series por grupo muscular esta semana y constancia de las últimas 12 semanas.
+  const muscleSets = new Map<string, number>();
+  for (const s of normalized) {
+    if ((workoutDay.get(s.workout_id) ?? "") < weekStart) continue;
+    const muscle = catalog.exerciseById.get(s.exercise_id)?.muscle;
+    if (muscle) muscleSets.set(muscle, (muscleSets.get(muscle) ?? 0) + 1);
+  }
+  const heat: Record<string, number> = {};
+  for (const w of summaries) if (w.sets > 0) heat[w.day] = (heat[w.day] ?? 0) + w.sets;
+  const trainedDays = [...new Set(summaries.filter((w) => w.sets > 0).map((w) => w.day))].sort().reverse();
+  let streak = 0;
+  for (let i = 0, cursor = day; i < trainedDays.length + 1 && streak < 400; i++) {
+    // Racha: entrenos seguidos sin pasar más de 2 días de descanso entre uno y otro.
+    const found = trainedDays.find((d) => d <= cursor && diffInDays(d, cursor) <= 2);
+    if (!found) break;
+    streak++;
+    cursor = addDays(found, -1);
+  }
+
   return {
     today: day,
     routines: catalog.routines,
@@ -160,6 +180,9 @@ export async function getTrainingOverview() {
       count: new Set(thisWeek.map((w) => w.day)).size,
       volume: thisWeek.reduce((s, w) => s + w.volume, 0),
     },
+    weekMuscles: [...muscleSets.entries()].map(([muscle, sets]) => ({ muscle, sets })).sort((a, b) => b.sets - a.sets),
+    heat,
+    streak,
     records: [...records.values()].sort((a, b) => b.best1RM - a.best1RM),
     bodyWeights: (weights.data ?? []).map((w) => ({ day: w.day, weight: Number(w.weight) })),
   };
@@ -196,7 +219,7 @@ export async function getWorkoutSession(id: string) {
 
   const { data: setRows, error } = await supabase
     .from("workout_sets")
-    .select("id, workout_id, exercise_id, weight, reps, created_at")
+    .select("id, workout_id, exercise_id, weight, reps, is_warmup, created_at")
     .eq("workout_id", id)
     .order("created_at");
   if (error) throw new Error(error.message);

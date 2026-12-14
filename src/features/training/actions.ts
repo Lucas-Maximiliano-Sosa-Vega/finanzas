@@ -253,6 +253,7 @@ export async function startWorkout(routineId: string | null): Promise<ActionStat
 const setSchema = z.object({
   weight: z.number().min(0).max(999.99),
   reps: z.number().int().min(1).max(999),
+  warmup: z.boolean().optional(),
 });
 
 export async function addSet(workoutId: string, exerciseId: string, input: unknown): Promise<ActionState> {
@@ -267,6 +268,7 @@ export async function addSet(workoutId: string, exerciseId: string, input: unkno
     exercise_id: exerciseId,
     weight: Math.round(parsed.data.weight * 100) / 100,
     reps: parsed.data.reps,
+    is_warmup: parsed.data.warmup ?? false,
   });
   if (error) return dbError(error);
   refresh();
@@ -278,7 +280,11 @@ export async function updateSet(id: string, input: unknown): Promise<ActionState
   const parsed = setSchema.safeParse(input);
   if (!uuid.safeParse(id).success || !parsed.success) return failure("Revisa el peso y las repeticiones");
   const supabase = await createClient();
-  const { error } = await supabase.from("workout_sets").update(parsed.data).eq("id", id);
+  const { warmup, ...values } = parsed.data;
+  const { error } = await supabase
+    .from("workout_sets")
+    .update({ ...values, ...(warmup === undefined ? {} : { is_warmup: warmup }) })
+    .eq("id", id);
   if (error) return dbError(error);
   refresh();
   return success("Serie actualizada");
