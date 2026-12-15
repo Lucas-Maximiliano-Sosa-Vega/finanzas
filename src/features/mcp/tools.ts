@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { ACCOUNT_TYPE_VALUES } from "@/features/accounts/labels";
+import { createInstallmentPlan } from "@/features/installments/create";
 import { libraryMuscle } from "@/features/training/library";
 import { todayIn } from "@/lib/finance/dates";
 import { getPayCycle } from "@/lib/finance/pay-cycle";
@@ -198,12 +199,14 @@ const allTools = [
     schema: z.object({
       limit: z.number().int().min(1).max(50).optional().describe("Por defecto 10"),
       desde: isoDate.optional().describe("Solo movimientos desde esta fecha"),
-      hasta: isoDate.optional().describe("Solo movimientos hasta esta fecha"),
+      hasta: isoDate.optional().describe("Solo movimientos hasta esta fecha (por defecto hoy: las cuotas futuras no se listan)"),
       category_id: uuid.optional(),
       account_id: uuid.optional(),
     }),
     hints: { readOnlyHint: true },
-    async run({ limit, desde, hasta, category_id, account_id }, { db, userId }) {
+    async run({ limit, desde, hasta: hastaInput, category_id, account_id }, { db, userId }) {
+      const hasta =
+        hastaInput ?? todayIn((await db.from("profiles").select("timezone").eq("id", userId).maybeSingle()).data?.timezone ?? "UTC");
       let query = db
         .from("transactions")
         .select("id, kind, amount, occurred_on, description, account_id, category_id")
@@ -323,6 +326,99 @@ const allTools = [
         .select("id, kind, amount, occurred_on, description")
         .single();
       return error ? dbFail(error, "No se pudo guardar el movimiento.") : ok({ creado: data });
+    },
+  }),
+
+  tool({
+    name: "crear_compra_en_cuotas",
+    description:
+      "Registra una compra en cuotas con tarjeta de crédito, como en el banco: la deuda y la línea usada son por el TOTAL " +
+      "desde el primer día, y el gasto del 50/30/20 de cada mes cuenta solo la cuota. Crea una cuota por mes (la primera en " +
+      "la fecha de la compra). Si ya hay cuotas sueltas cargadas a mano de esta misma compra, pásalas en " +
+      "reemplazar_movimiento_ids para borrarlas y no duplicar. Solo para cuentas de tipo tarjeta de crédito.",
+    schema: z.object({
+      account_id: uuid.describe("Tarjeta de crédito (UUID de listar_cuentas)"),
+      category_id: uuid.describe("Categoría de gasto (UUID de listar_categorias)"),
+      description: z.string().trim().min(1).max(160).describe("Comercio o detalle, p. ej. 'Nissei - PC trabajo'"),
+      total: amount.describe("Precio TOTAL de la compra (no la cuota)"),
+      installments: z.number().int().min(2).max(60).describe("Cantidad de cuotas"),
+      first_on: isoDate.describe("Fecha de la compra / primera cuota (AAAA-MM-DD)"),
+      reemplazar_movimiento_ids: z.array(uuid).max(20).optional().describe("Cuotas sueltas ya cargadas que este plan reemplaza"),
+    }),
+    hints: {},
+    async run({ reemplazar_movimiento_ids, ...input }, { db, userId }) {
+      const result = await createInstallmentPlan(db, userId, {
+        ...input,
+        total: round2(input.total),
+        replace_transaction_ids: reemplazar_movimiento_ids,
+      });
+      if (!result.ok) return fail(result.error);
+      return ok({
+        creada: {
+          plan_id: result.plan_id,
+          cuotas: result.cuotas,
+          cuota: result.cuota,
+          total: result.total,
+          primera: result.primera,
+          ultima: result.ultima,
+        },
+      });
+    },
+  }),
+
+  tool({
+    name: "listar_compras_en_cuotas",
+    description: "Compras en cuotas con lo que falta por facturar (id, cuotas pagadas y restantes, próxima cuota).",
+    schema: z.object({}),
+    hints: { readOnlyHint: true },
+    async run(_input, { db, userId }) {
+      const { data: plans, error } = await db
+        .from("installment_plans")
+        .select("id, description, account_id, total_amount, installments, first_on")
+        .eq("user_id", userId)
+        .order("first_on", { ascending: false });
+      if (error) {
+        return error.code === "42P01" || error.code === "PGRST205"
+          ? fail("Falta aplicar la migración de compras en cuotas en Supabase.")
+          : fail("No se pudieron leer las compras en cuotas.");
+      }
+      if (plans.length === 0) return ok([]);
+      const { data: rows } = await db
+        .from("transactions")
+        .select("plan_id, installment_no, amount, occurred_on")
+        .eq("user_id", userId)
+        .in("plan_id", plans.map((p) => p.id))
+        .order("installment_no");
+      const today = todayIn((await db.from("profiles").select("timezone").eq("id", userId).maybeSingle()).data?.timezone ?? "UTC");
+      return ok(
+        plans.map((p) => {
+          const cuotas = (rows ?? []).filter((r) => r.plan_id === p.id);
+          const future = cuotas.filter((c) => c.occurred_on > today);
+          return {
+            id: p.id,
+            descripcion: p.description,
+            account_id: p.account_id,
+            total: Number(p.total_amount),
+            cuotas: p.installments,
+            facturadas: cuotas.length - future.length,
+            restantes: future.length,
+            por_facturar: round2(future.reduce((s, c) => s + Number(c.amount), 0)),
+            proxima: future[0] ? { fecha: future[0].occurred_on, importe: Number(future[0].amount) } : null,
+          };
+        }),
+      );
+    },
+  }),
+
+  tool({
+    name: "eliminar_compra_en_cuotas",
+    description: "Elimina una compra en cuotas completa (todas sus cuotas) de forma permanente. Confirma antes.",
+    schema: z.object({ id: uuid.describe("id de listar_compras_en_cuotas") }),
+    hints: { destructiveHint: true },
+    async run({ id }, { db, userId }) {
+      const { data, error } = await db.from("installment_plans").delete().eq("id", id).eq("user_id", userId).select("id");
+      if (error) return dbFail(error, "No se pudo eliminar la compra en cuotas.");
+      return data.length === 0 ? fail("No encontré esa compra en cuotas.") : ok("Compra en cuotas eliminada.");
     },
   }),
 

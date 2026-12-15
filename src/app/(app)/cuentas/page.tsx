@@ -9,6 +9,8 @@ import { AccountFormDialog } from "@/features/accounts/components/account-form";
 import { ACCOUNT_TYPES } from "@/features/accounts/labels";
 import { statusFill } from "@/features/dashboard/components/status-label";
 import { getAccountBalances, getCreditLimits } from "@/features/accounts/queries";
+import { InstallmentsSection } from "@/features/installments/components/installments-section";
+import { getInstallmentPlans } from "@/features/installments/queries";
 import { getProfile } from "@/features/settings/queries";
 import { getCatalog, type Account } from "@/features/shared/queries";
 import { DeleteTransferButton } from "@/features/transfers/components/delete-transfer-button";
@@ -29,6 +31,7 @@ export default async function AccountsPage() {
     getProfile(),
   ]);
   const today = todayIn(timezone);
+  const plans = await getInstallmentPlans(today);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const active = accounts.filter((a) => !a.is_archived);
   const archived = accounts.filter((a) => a.is_archived);
@@ -88,6 +91,8 @@ export default async function AccountsPage() {
           />
         ))}
       </div>
+
+      <InstallmentsSection plans={plans} currency={currency} />
 
       {transfers.length > 0 && (
         <section className="space-y-4">

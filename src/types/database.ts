@@ -104,6 +104,8 @@ export type Database = {
           amount: number;
           occurred_on: string;
           description: string | null;
+          plan_id: string | null;
+          installment_no: number | null;
           created_at: string;
         };
         Insert: {
@@ -111,6 +113,8 @@ export type Database = {
           user_id?: string;
           account_id: string;
           category_id: string;
+          plan_id?: string | null;
+          installment_no?: number | null;
           // Lo fija un trigger a partir de la categoría.
           kind?: Database["public"]["Enums"]["transaction_kind"];
           amount: number;
@@ -135,6 +139,32 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      installment_plans: {
+        Row: {
+          id: string;
+          user_id: string;
+          account_id: string;
+          category_id: string;
+          description: string;
+          total_amount: number;
+          installments: number;
+          first_on: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id?: string;
+          account_id: string;
+          category_id: string;
+          description: string;
+          total_amount: number;
+          installments: number;
+          first_on: string;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["installment_plans"]["Insert"]>;
+        Relationships: [];
       };
       transfers: {
         Row: {

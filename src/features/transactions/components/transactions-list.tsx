@@ -63,6 +63,7 @@ export function TransactionsList({ transactions, accounts, categories, currency,
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-base font-medium">{t.description || name}</span>
                           <span className="block truncate text-sm text-muted-foreground">
+                            {t.installment_no ? "💳 " : ""}
                             {t.description ? `${name} · ` : ""}
                             {accountById.get(t.account_id)?.name ?? "—"}
                           </span>

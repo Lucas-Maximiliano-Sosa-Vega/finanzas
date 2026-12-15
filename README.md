@@ -162,3 +162,15 @@ Notas de seguridad: el endpoint usa la clave de servicio (salta RLS), por eso fi
 ## Scripts
 
 `npm run dev` · `npm run build` · `npm run lint` · `npm run typecheck`
+
+### Compras en cuotas
+
+Al registrar un gasto con la tarjeta de crédito puedes elegir **3, 6, 12, 18, 24 cuotas u otra cantidad**. La compra se
+guarda como un plan con una cuota por mes (la primera en la fecha de compra):
+
+- el saldo de la tarjeta y la línea disponible reflejan el **total** desde el primer día, igual que el banco;
+- el gasto del 50/30/20 de cada ciclo cuenta **solo la cuota** de ese mes.
+
+En **Cuentas → Compras en cuotas** ves lo que falta por facturar. Desde el chat: `crear_compra_en_cuotas`,
+`listar_compras_en_cuotas` y `eliminar_compra_en_cuotas`. Requiere la migración
+`supabase/migrations/20261214000001_installment_plans.sql`.
